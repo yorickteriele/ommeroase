@@ -1,0 +1,66 @@
+name: Build branch
+
+# This repository is public. Builds run on our own PR server with the Tina
+# secrets, so they only run on pushes to this repository (people with write
+# access), never on pull requests. Code from a fork can therefore never run on
+# the PR server or see TINA_TOKEN.
+# main and dev are built and deployed by build-and-deploy.yml.
+# Dependabot branches are skipped: Dependabot pushes get no Actions secrets and
+# should not install unreviewed dependency updates on the PR server.
+on:
+  push:
+    branches-ignore:
+      - main
+      - dev
+      - "dependabot/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "branch-build-${{ github.ref_name }}"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: [self-hosted, pr-server]
+    name: Build sample
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: pnpm/action-setup@v4
+        name: Install pnpm
+        id: pnpm-install
+        with:
+          run_install: false
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: |
+          echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        name: Setup pnpm cache
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Build
+        run: pnpm build
+        env:
+          NEXT_PUBLIC_TINA_CLIENT_ID: ${{ secrets.NEXT_PUBLIC_TINA_CLIENT_ID }}
+          TINA_TOKEN: ${{ secrets.TINA_TOKEN }}
+          NEXT_PUBLIC_TINA_BRANCH: ${{ github.ref_name }}
